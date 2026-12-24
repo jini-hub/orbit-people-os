@@ -1,0 +1,6 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><?!= align_include_('Align_Styles'); ?></head><body><div id="app"><div class="loading">Align Performance Portal를 준비하고 있습니다…</div></div><div id="sheetMask" class="sheet-mask" onclick="UI.closeSheet()"></div><aside id="sheet" class="sheet"></aside><div id="modalMask" class="modal-mask" onclick="if(event.target===this)UI.closeModal()"><div id="modal" class="modal"></div></div><div id="toast" class="toast"></div><script>window.APP_MODE="performance";window.__ORBIT_EMBED_TICKET=<?!= JSON.stringify(embedTicket||'') ?>;window.__ORBIT_EMBED_TOKEN=(<?!= JSON.stringify(embedOrbitToken||'') ?>)||(function(){try{return localStorage.getItem('orbit_token')||localStorage.getItem('align_token_performance')||''}catch(e){return ''}})();window.__ORBIT_EMBED_ERROR=<?!= JSON.stringify(embedAuthError||'') ?>;window.__ORBIT_EMBED_APP="performance";window.__ORBIT_EMBED_MODE=<?!= JSON.stringify(!!embedMode) ?>;</script><?!= align_include_('Align_Scripts'); ?>
+<script id="orbitV13Config">
+window.__ORBIT_V13_CFG={base:<?!= JSON.stringify(baseUrl||'') ?>,app:<?!= JSON.stringify(appMode||'') ?>,portal:<?!= JSON.stringify(portalMode||'people') ?>,integrated:<?!= JSON.stringify(!!integratedMode) ?>,token:String(window.__ORBIT_EMBED_TOKEN||'')};
+</script>
+<?!= orbit_include_('Orbit_V13_Chrome'); ?>
+</body></html>

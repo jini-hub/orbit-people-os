@@ -1,0 +1,100 @@
+
+const BASE=String(window.__ORBIT_BASE_URL||'').replace(/\/+$/,'')||String(location.href||'').split('?')[0];
+window.__orbitCoreRuntime='v1.4.0';
+function orbitAssetSrc(k){const ids={brand:'orbitAsset_brand',ats:'orbitAsset_ats',big5:'orbitAsset_big5',lead:'orbitAsset_lead',align:'orbitAsset_align'};const n=document.getElementById(ids[k]||'');return n&&n.src?n.src:'';}
+const I=new Proxy({}, {get:function(_,k){return orbitAssetSrc(String(k));}});
+const topTitle=document.getElementById('topTitle'),content=document.getElementById('content'),uname=document.getElementById('uname'),av=document.getElementById('av'),urole=document.getElementById('urole'),err=document.getElementById('err'),email=document.getElementById('email'),pw=document.getElementById('pw');
+function orbitStoreGet(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
+function orbitStoreSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function orbitStoreRemove(k){try{localStorage.removeItem(k)}catch(e){}}
+function orbitClearPeopleTokens(){['orbit_token','align_token_performance','align_token_hr'].forEach(orbitStoreRemove)}
+let token=orbitStoreGet('orbit_token')||orbitStoreGet('align_token_performance')||'';let session=null,peopleBoot=null,currentPeopleRoute='home';
+window.__orbitPeopleBootFromBridge=async function(t){token=String(t||'');orbitStoreSet('orbit_token',token);orbitStoreSet('align_token_performance',token);await boot();};
+function rpc(name,...args){return new Promise((res,rej)=>{let done=false;const timer=setTimeout(()=>{if(!done){done=true;rej(new Error('서버 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.'));}},35000);google.script.run.withSuccessHandler(v=>{if(done)return;done=true;clearTimeout(timer);res(v);}).withFailureHandler(e=>{if(done)return;done=true;clearTimeout(timer);rej(new Error(e&&e.message?e.message:String(e)));})[name](...args);});}
+async function orbitPeopleLoginNow(){
+ const errEl=document.getElementById('err'),emailEl=document.getElementById('email'),pwEl=document.getElementById('pw'),btn=document.getElementById('peopleLoginButton');
+ if(errEl)errEl.textContent='로그인 연결 확인 중…';
+ const emailValue=(emailEl&&emailEl.value?emailEl.value:'').trim(),passwordValue=pwEl&&pwEl.value?pwEl.value:'';
+ if(!emailValue||!passwordValue){if(errEl)errEl.textContent='이메일과 비밀번호를 입력하세요.';return;}
+ if(btn){btn.disabled=true;btn.textContent='로그인 중…';}
+ try{
+  token=await rpc('orbitPeopleLogin',emailValue,passwordValue);
+  if(!token)throw new Error('로그인 응답에 세션 토큰이 없습니다.');
+  orbitStoreSet('orbit_token',token);orbitStoreSet('align_token_performance',token);
+  if(errEl)errEl.textContent='인증 완료 · ORBIT을 여는 중…';
+  await boot();
+ }catch(e){if(errEl)errEl.textContent=e&&e.message?e.message:String(e);}
+ finally{if(btn){btn.disabled=false;btn.textContent='로그인';}}
+}
+function bindOrbitPeopleLogin(){
+ const btn=document.getElementById('peopleLoginButton'),emailEl=document.getElementById('email'),pwEl=document.getElementById('pw');
+ if(btn)btn.dataset.bound='inline';
+ [emailEl,pwEl].forEach(el=>{if(el&&!el.dataset.loginBound){el.dataset.loginBound='1';el.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();window.__orbitPeopleLoginBridge();}});}});
+}
+async function boot(){
+ try{
+  const bootData=await rpc('orbitPeopleBootstrap',token);
+  const s=bootData&&bootData.session;
+  if(!s||!s.user)throw new Error('로그인 세션을 확인할 수 없습니다.');
+  session=s;peopleBoot=bootData;if(session.isHR)orbitStoreSet('align_token_hr',token);
+  document.getElementById('login').classList.add('hidden');document.getElementById('shell').classList.remove('hidden');
+  if(uname)uname.textContent=session.user.name||'사용자';if(av)av.textContent=(session.user.name||'U').slice(0,1);if(urole)urole.textContent=roleName(session.user.positionRole);if(err)err.textContent='';
+  const teamBtn=document.querySelector('[data-key=team]');const canTeam=(session.permissions||[]).some(x=>['VIEW_TEAM','VIEW_DIVISION','VIEW_ENTERPRISE'].includes(x));if(teamBtn)teamBtn.classList.toggle('hiddenRole',!canTeam);
+  try{const requested=(new URLSearchParams(location.search).get('route')||'home');const btn=document.querySelector('[data-key=\"'+requested+'\"]')||document.querySelector('[data-key=home]');await go(requested,btn);}
+  catch(viewErr){if(content)content.innerHTML='<div class="card"><h2>ORBIT 홈 화면을 불러오지 못했습니다.</h2><div class="muted">'+String(viewErr&&viewErr.message?viewErr.message:viewErr)+'</div></div>';}
+ }catch(e){
+  token='';orbitClearPeopleTokens();document.getElementById('login').classList.remove('hidden');document.getElementById('shell').classList.add('hidden');if(err)err.textContent=e&&e.message?e.message:String(e||'로그인에 실패했습니다.');
+ }
+}
+function roleName(r){return {EMPLOYEE:'팀원',MANAGER:'팀장',DIVISION_HEAD:'본부장',CEO:'대표'}[r]||r}
+function logout(){try{rpc('authLogout',token)}catch(e){}token='';orbitClearPeopleTokens();location.reload()}
+function active(btn){document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active')}
+window.addEventListener('error',e=>{const m=(e&&e.message)||'화면 오류';const er=document.getElementById('err');if(er&&!document.getElementById('login').classList.contains('hidden'))er.textContent=m;});window.addEventListener('unhandledrejection',e=>{const m=(e&&e.reason&&e.reason.message)||String(e&&e.reason||'요청 오류');const er=document.getElementById('err');if(er&&!document.getElementById('login').classList.contains('hidden'))er.textContent=m;});
+const moduleLabels={performance:'Performance · 나의 성과',big5:'Diagnosis · Big5',leadership:'Diagnosis · 리더십스타일진단'};
+async function showModule(app,label){
+  const c=document.getElementById('content');
+  if(!c)return;
+  try{
+    c.innerHTML='<div class="orbitModuleHost" id="orbitModuleHost"><div class="orbitModuleLoading">'+String(label||'ORBIT 모듈')+'을 불러오는 중…</div></div>';
+    const launch=await rpc('orbitCreateModuleTicket',token,app);
+    if(!launch||!launch.ticket)throw new Error('모듈 인증 티켓을 발급하지 못했습니다.');
+    const url=BASE+'?app='+encodeURIComponent(app)+'&embed=1&ticket='+encodeURIComponent(launch.ticket)+'&v=1301';
+    const host=document.getElementById('orbitModuleHost');
+    if(!host)return;
+    const frame=document.createElement('iframe');
+    frame.className='orbitModuleFrame';
+    frame.title=String(label||'ORBIT module');
+    frame.src=url;
+    frame.setAttribute('allow','clipboard-read; clipboard-write');
+    frame.onload=function(){host.classList.add('loaded');};
+    host.appendChild(frame);
+  }catch(e){
+    c.innerHTML='<div class="card"><h2>ORBIT 모듈을 열지 못했습니다.</h2><div class="muted">'+hesc(e&&e.message?e.message:String(e))+'</div></div>';
+  }
+}
+async function go(k,btn){currentPeopleRoute=k;active(btn);const c=content;if(k==='home')return home(c);if(k==='profile')return profile(c);if(k==='performance'){topTitle.textContent='성과';showModule('performance','Performance · 나의 목표와 성과');return}if(k==='onboarding')return onboardingPage(c);if(k==='team')return teamPage(c);if(k==='diagnosis'){topTitle.textContent='나의 진단';const lead=session.leadershipEligible?`<div class="card moduleCard" onclick="showModule('leadership','Diagnosis · 리더십스타일진단')"><img src="${I.lead}"><div><h3>리더십스타일진단</h3><div class="muted">팀장급 이상 · Percentile · Dominant / Backup</div></div></div>`:`<div class="card" style="opacity:.6"><img src="${I.lead}" style="width:52px"><h3>리더십스타일진단</h3><div class="muted">팀장급 이상에게 제공됩니다.</div></div>`;c.innerHTML=`<div class="eyebrow">DIAGNOSIS</div><h1>나의 진단</h1><div class="grid g2"><div class="card moduleCard" onclick="showModule('big5','Diagnosis · Big5')"><img src="${I.big5}"><div><h3>Big5</h3><div class="muted">OCEAN 성격유형 진단 · 개인 결과</div></div></div>${lead}</div>`;return}}
+function openFrame(app){showModule(app,moduleLabels[app])}
+async function onboardingPage(c){
+ topTitle.textContent='온보딩';c.innerHTML='<div class="muted">Onboarding 정보를 불러오는 중…</div>';
+ try{
+  const d=await rpc('orbitOnboardingMyView',token),r=d.mine,reviews=d.reviews||[],mgr=d.managerTasks||[],apr=d.approverTasks||[];
+  const reviewCard=x=>`<div class="card"><div class="eyebrow">${x.stage}</div><h3>${x.stage==='DAY30'?'1차':'2차'} 시용평가</h3><div class="muted">본인평가 ${x.selfCompleted?'완료':'대기'} · 관리자평가 ${x.managerCompleted?'완료':'대기'} · HR면담 ${x.hrInterviewCompleted?'완료':'대기'} · 내용확인 ${x.employeeConfirmed?'완료':'대기'}</div><div style="margin-top:10px">${!x.selfCompleted?`<button class="ghost" onclick="onboardingPeopleAction('selfReview.complete','${r?.id||''}','${x.stage}')">자기평가 완료 표시</button>`:''}${x.selfCompleted&&!x.employeeConfirmed?` <button class="ghost" onclick="onboardingPeopleAction('review.confirm','${r?.id||''}','${x.stage}')">평가내용을 확인했습니다</button>`:''}</div></div>`;
+  const mine=r?`<section class="hero"><div><div class="eyebrow">WELCOME TO ORBIT</div><h1>${r.name}님,<br>환영합니다.</h1><p>오늘부터 새로운 여정이 시작됩니다. 새로운 동료들과 함께 당신만의 궤도를 만들어가세요.</p></div><div class="heroLogo"><img src="${I.brand}"></div></section><div class="grid g3"><div class="card"><span class="tag">입사일</span><div class="metric" style="font-size:18px">${r.hireDate||'-'}</div></div><div class="card"><span class="tag">소속</span><div class="metric" style="font-size:18px">${r.orgName||'-'}</div></div><div class="card"><span class="tag">현재단계</span><div class="metric" style="font-size:18px">${r.stageLabel||'-'}</div></div></div><div class="muted" style="margin:12px 0">궁금하거나 도움이 필요한 일이 있다면 언제든 HR 담당자에게 문의해주세요.</div><div class="grid g2">${reviews.map(reviewCard).join('')}</div>`:`<div class="card"><div class="eyebrow">ONBOARDING</div><h2>현재 개인 Onboarding 진행정보가 없습니다.</h2><div class="muted">신규입사자의 Day 1 이후 Welcome 및 시용평가 확인 화면이 이곳에 표시됩니다.</div></div>`;
+  const manager=mgr.length?`<div class="card" style="margin-top:14px"><div class="eyebrow">MANAGER TASKS</div><h2>관리자 Onboarding Task</h2>${mgr.map(t=>`<div style="padding:10px 0;border-bottom:1px solid #edf1f8"><b>${t.record.name}</b> · ${t.record.stageLabel}<div class="muted">${(t.reviews||[]).map(x=>x.stage+' 관리자평가 '+(x.managerCompleted?'완료':'대기')).join(' · ')}</div>${(t.reviews||[]).filter(x=>!x.managerCompleted&&((x.stage==='DAY30'&&['DAY30','DAY60','APPROVAL'].includes(t.record.status))||(x.stage==='DAY60'&&['DAY60','APPROVAL'].includes(t.record.status)))).map(x=>`<button class="ghost" style="margin-top:6px" onclick="onboardingPeopleAction('managerReview.complete','${t.record.id}','${x.stage}')">${x.stage} 관리자평가 완료</button>`).join(' ')}</div>`).join('')}</div>`:'';
+  const approver=apr.length?`<div class="card" style="margin-top:14px"><div class="eyebrow">FINAL APPROVAL</div><h2>본채용 최종 승인</h2>${apr.map(t=>`<div style="padding:10px 0"><b>${t.record.name}</b> · ${t.record.stageLabel} <button class="ghost" onclick="onboardingPeopleAction('approval.final','${t.record.id}','')">최종 승인</button></div>`).join('')}</div>`:'';
+  c.innerHTML=`<div class="eyebrow">PEOPLE · ONBOARDING</div><h1>나의 온보딩</h1>${mine}${manager}${approver}`;
+ }catch(e){c.innerHTML=`<div class="card"><h2>Onboarding</h2><div class="muted">${e.message||String(e)}</div></div>`;}
+}
+async function onboardingPeopleAction(action,onboardingId,stage){try{await rpc('orbitOnboardingPeopleAction',token,action,{onboardingId:onboardingId,stage:stage,improvementChecked:true});onboardingPage(content)}catch(e){alert(e.message||String(e))}}
+async function teamPage(c){topTitle.textContent='팀 / 조직';c.innerHTML='<div class="muted">조직 정보를 불러오는 중…</div>';try{const d=await rpc('orbitTeamView',token);const people=d.people||[];c.innerHTML=`<div class="eyebrow">TEAM & ORGANIZATION</div><h1>${roleName(d.viewer.positionRole)} View</h1><div class="muted" style="margin-bottom:14px">권한 범위 안의 구성원만 표시되며 진단 결과는 공개정책에 따라 자동으로 제한됩니다.</div><div class="teamGrid">${people.map(x=>{const b=x.big5,l=x.leadership;const bt=b?(b.profile||b.status||'Big5 결과 있음'):'Big5 미진행';const lt=l?(l.dominant||l.profile||l.status||'리더십 결과 있음'):'리더십 미진행';return `<div class="card teamPerson"><div class="eyebrow">${x.org?.name||''}</div><h3>${x.user.name}</h3><div class="muted">${x.user.grade||''} · ${roleName(x.user.positionRole)}</div><div class="diagMini"><span class="tag">${bt}</span><span class="tag">${lt}</span></div><div class="muted" style="margin-top:8px">KPI ${x.kpiCount}건 · 공개 평가 ${x.publishedCount}건</div></div>`}).join('')||'<div class="card"><div class="muted">권한 범위의 구성원이 없습니다.</div></div>'}</div>`;}catch(e){c.innerHTML=`<div class="card"><h2>팀 / 조직</h2><div class="muted">${e.message||String(e)}</div></div>`;}}
+async function home(c){topTitle.textContent='나의 ORBIT';const d=(peopleBoot&&peopleBoot.profile)?peopleBoot.profile:await rpc('orbitMyProfile',token);peopleBoot=null;c.innerHTML=`<section class="hero"><div><div class="eyebrow">BETTER PEOPLE · A BRIGHTER TOMORROW</div><h1>${d.user.name}님의<br>성장 여정</h1><p>진단에서 목표와 성과까지, 나의 가능성을 한 곳에서 확인합니다.</p></div><div class="heroLogo"><img src="${I.brand}"></div></section><div class="grid g3"><div class="card"><span class="tag">DIAGNOSIS</span><div class="metric">${d.big5?'완료':'대기'}</div><div class="muted">Big5 성격유형 진단</div></div><div class="card"><span class="tag">LEADERSHIP</span><div class="metric">${session.leadershipEligible?(d.leadership?'완료':'대기'):'-'}</div><div class="muted">리더십스타일진단</div></div><div class="card"><span class="tag">PERFORMANCE</span><div class="metric">${d.kpi.length}</div><div class="muted">등록된 KPI/목표</div></div></div><div class="grid g3"><div class="card moduleCard" onclick="go('diagnosis',document.querySelector('[data-key=diagnosis]'));setTimeout(()=>openFrame('big5'),30)"><img src="${I.big5}"><div><h3>Big5</h3><div class="muted">나를 이해하는 데이터</div></div></div>${session.leadershipEligible?`<div class="card moduleCard" onclick="go('diagnosis',document.querySelector('[data-key=diagnosis]'));setTimeout(()=>openFrame('leadership'),30)"><img src="${I.lead}"><div><h3>리더십스타일진단</h3><div class="muted">리더십 행동 경향</div></div></div>`:''}<div class="card moduleCard" onclick="go('performance',document.querySelector('[data-key=performance]'))"><img src="${I.align}"><div><h3>Align</h3><div class="muted">목표 · Check-in · 평가</div></div></div></div>`}
+async function profile(c){topTitle.textContent='People Hub · My Profile';const d=await rpc('orbitMyProfile',token);const b=d.big5,l=d.leadership;c.innerHTML=`<div class="eyebrow">MY PROFILE</div><h1>${d.user.name}</h1><div class="detail"><div class="card"><div class="sectionTitle">기본정보</div><div class="muted">${d.user.email}<br>${d.org.name||''} · ${d.user.grade||''} · ${d.user.title||''}<br>역할 ${roleName(d.user.positionRole)}</div></div><div class="card"><div class="sectionTitle">성장 데이터</div><div class="muted">Big5 · ${b?'연결됨':'결과 없음'}<br>Leadership · ${l?'연결됨':session.leadershipEligible?'결과 없음':'대상 아님'}<br>KPI · ${d.kpi.length}건</div></div></div>`}
+function orbitInitPeopleLogin(){
+ bindOrbitPeopleLogin();
+ const build=document.getElementById('orbitLoginBuild');if(build)build.textContent='ORBIT Login Core · v1.4.0 · 준비됨';
+ if(token)boot();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',orbitInitPeopleLogin);else orbitInitPeopleLogin();
+
+function orbitApplyStaticBrand(){const s=I.brand;if(s)document.querySelectorAll('[data-orbit-brand]').forEach(img=>{if(!img.src)img.src=s;});}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',orbitApplyStaticBrand);else orbitApplyStaticBrand();
